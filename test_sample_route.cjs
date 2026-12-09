@@ -61,7 +61,7 @@ async function main() {
     check("demonstrating.payTo canonical", d.payTo === CANONICAL_PAY_TO, d.payTo);
     check("demonstrating.price ladder price", /^\$0\.\d\d USDC$/.test(d.price || ""), d.price);
     check("how_to_buy has 4 ordered steps", Array.isArray(j.how_to_buy) && j.how_to_buy.length === 4 && j.how_to_buy[0].startsWith("1.") && j.how_to_buy[3].startsWith("4."));
-    check("how_to_buy names PAYMENT-SIGNATURE", (j.how_to_buy || []).join(" ").includes("PAYMENT-SIGNATURE"));
+    check("how_to_buy names X-PAYMENT", (j.how_to_buy || []).join(" ").includes("X-PAYMENT"));
     check("more links discovery surfaces", j.more && /pricing/.test(j.more.pricing) && /pay-failed/.test(j.more.payment_failure_recovery));
     check("bundle_ladder listed in more", Array.isArray(j.more.bundle_ladder) && j.more.bundle_ladder.length === BUNDLE_LADDER.length);
   }

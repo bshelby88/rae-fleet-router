@@ -485,7 +485,7 @@ function pricingMarkdown() {
     "",
     "All prices USDC on Base (eip155:8453), pay-per-call via x402, no API key. Every x402 paid",
     "request first receives HTTP 402 with a `PAYMENT-REQUIRED` challenge; sign a USDC",
-    "transferWithAuthorization and re-send with the `PAYMENT-SIGNATURE` header.",
+    "transferWithAuthorization and re-send with the `X-PAYMENT` header.",
     "",
     "## Flagship",
     "",
@@ -642,7 +642,7 @@ function payFailedMarkdown() {
     "---",
     "",
     "*Re-probe the endpoint UNPAID to get a fresh challenge, re-sign against it, and",
-    "re-send with the `PAYMENT-SIGNATURE` header. 4xx responses are never billed on",
+    "re-send with the `X-PAYMENT` header. 4xx responses are never billed on",
     "this router — validation runs before the payment gate (EXEC-41).*",
     "",
   ].join("\n");
@@ -823,7 +823,7 @@ function registerDiscoveryEndpoints(serverApp, routes, serviceInfo) {
   serverApp.get("/llms.txt", (req, res) => {
     const lines = Object.entries(routes).map(([rk, rv]) =>
       `- ${rk}: ${rv.accepts.price} USDC — ${rv.description.split(/\.(?:\s|$)/)[0]}. Sum-of-parts and bundle math: /pricing.md`);
-    res.type("text/plain").send(`${serviceInfo.title}\n${serviceInfo.description}\nPaid endpoints (x402, USDC on Base eip155:8453, pay-per-call, no API key):\n${lines.join("\n")}\nEvery curated bundle above is priced strictly below the sum of its live per-call parts (see /pricing.md).\nTry before you pay: GET /sample — free synthetic bundle-compose demo, exact paid-response shape, no payment and no 402 challenge.\nTo call: send without payment, read 402 PAYMENT-REQUIRED header, sign USDC transferWithAuthorization, re-send with PAYMENT-SIGNATURE header.\nMachine contract: /openapi.json and /.well-known/x402.\nHow it works: GET /how-it-works — 5-step buyer-agent onboarding (machine twin /how-it-works.json).\nTrust surfaces: /terms.md /faq.md /privacy.md /tip.md /.well-known/security.txt /playground.\nService catalog: GET /catalog — tiered HTML catalog of all fleet x402 endpoints grouped by price (Penny Cluster / Value Band / Pro / Flagship) with capability tags; machine variant GET /catalog.json. Interactive explorer: GET /explore — filter by tag, copy curl commands; machine variant GET /explore.json.\nPayment failed? GET /pay-failed (markdown) or /pay-failed?format=json — 30-second recovery recipes for the 4 real x402 failure modes (wrong network, payTo drift, insufficient balance/expired approval, stale price).\nPricing benchmark: GET /benchmarks (JSON; ?format=md) — live-402 fleet price survey vs Coinbase CDP facilitator rates and x402 Bazaar census percentiles.\nShareable pay links: GET /buy — one HTML page + embedded x402 PaymentRequirements per service (index at /buy, machine variant /buy?format=json).`);
+    res.type("text/plain").send(`${serviceInfo.title}\n${serviceInfo.description}\nPaid endpoints (x402, USDC on Base eip155:8453, pay-per-call, no API key):\n${lines.join("\n")}\nEvery curated bundle above is priced strictly below the sum of its live per-call parts (see /pricing.md).\nTry before you pay: GET /sample — free synthetic bundle-compose demo, exact paid-response shape, no payment and no 402 challenge.\nTo call: send without payment, read 402 PAYMENT-REQUIRED header, sign USDC transferWithAuthorization, re-send with X-PAYMENT header.\nMachine contract: /openapi.json and /.well-known/x402.\nHow it works: GET /how-it-works — 5-step buyer-agent onboarding (machine twin /how-it-works.json).\nTrust surfaces: /terms.md /faq.md /privacy.md /tip.md /.well-known/security.txt /playground.\nService catalog: GET /catalog — tiered HTML catalog of all fleet x402 endpoints grouped by price (Penny Cluster / Value Band / Pro / Flagship) with capability tags; machine variant GET /catalog.json. Interactive explorer: GET /explore — filter by tag, copy curl commands; machine variant GET /explore.json.\nPayment failed? GET /pay-failed (markdown) or /pay-failed?format=json — 30-second recovery recipes for the 4 real x402 failure modes (wrong network, payTo drift, insufficient balance/expired approval, stale price).\nPricing benchmark: GET /benchmarks (JSON; ?format=md) — live-402 fleet price survey vs Coinbase CDP facilitator rates and x402 Bazaar census percentiles.\nShareable pay links: GET /buy — one HTML page + embedded x402 PaymentRequirements per service (index at /buy, machine variant /buy?format=json).`);
   });
 }
 
@@ -890,7 +890,7 @@ function sampleJson() {
       "1. POST /api/bundle/" + demo.id + " UNPAID with JSON {\"topic\":\"Azuki\"} — expect HTTP 402 with a base64 PAYMENT-REQUIRED header.",
       "2. Decode PAYMENT-REQUIRED, read accepts[0]: scheme exact, network eip155:8453, amount in atomic USDC (6 decimals; $0.02 = 20000), payTo. The LIVE challenge is authoritative — never reuse cached values.",
       "3. Sign a USDC EIP-3009 transferWithAuthorization for accepts[0].amount to accepts[0].payTo (no prior approval needed).",
-      "4. Re-send the SAME POST with header PAYMENT-SIGNATURE: <base64 payment payload>. HTTP 200 returns the live bundle in exactly the response_example shape above.",
+      "4. Re-send the SAME POST with header X-PAYMENT: <base64 payment payload>. HTTP 200 returns the live bundle in exactly the response_example shape above.",
     ],
     invalid_requests_are_never_billed: "Malformed bodies short-circuit to 400 BEFORE the payment gate (EXEC-41).",
     more: {
@@ -974,7 +974,7 @@ function agentCardJson(req) {
 }
 function a2aGuideText() {
   const ladder = BUNDLE_LADDER.map((b) => `- POST /api/bundle/${b.id} — ${b.price} USDC: ${b.desc}`).join("\n");
-  return `RAE Fleet Router (Royal Agentic Enterprises) — 17 live x402 service walls on Base mainnet, USDC per-call, no API key. Paid here: POST /api/fleet-bundle $0.03 (nft-alpha + power-pack + tradingagents). ${ladder}. Free surfaces: /sample (shape-accurate demo), /pricing.md, /.well-known/x402.json (machine pricing), /pay-failed (recovery recipes). To pay: POST unpaid, decode the 402 PAYMENT-REQUIRED header, sign a USDC EIP-3009 transferWithAuthorization, re-send with PAYMENT-SIGNATURE. The live challenge is authoritative — prices there beat this text.`;
+  return `RAE Fleet Router (Royal Agentic Enterprises) — 17 live x402 service walls on Base mainnet, USDC per-call, no API key. Paid here: POST /api/fleet-bundle $0.03 (nft-alpha + power-pack + tradingagents). ${ladder}. Free surfaces: /sample (shape-accurate demo), /pricing.md, /.well-known/x402.json (machine pricing), /pay-failed (recovery recipes). To pay: POST unpaid, decode the 402 PAYMENT-REQUIRED header, sign a USDC EIP-3009 transferWithAuthorization, re-send with X-PAYMENT. The live challenge is authoritative — prices there beat this text.`;
 }
 app.get(["/.well-known/agent-card.json", "/.well-known/agent.json"], (req, res) => {
   res.set("Cache-Control", "public, max-age=60");
@@ -1583,12 +1583,12 @@ ${flagHtml}
 unpaid POST returns HTTP 402 with a <code>PAYMENT-REQUIRED</code> challenge;
 sign a USDC EIP-3009 <code>transferWithAuthorization</code> for the challenge's
 <code>accepts[0].amount</code> to its <code>payTo</code>, re-send with
-<code>PAYMENT-SIGNATURE</code>.</p>
+<code>X-PAYMENT</code>.</p>
 <pre><code>${escHtml(snippet)}</code></pre>
 <h2>One-click (machine path)</h2>
 <p>Any x402 v2 client can pay straight from the embedded block below: read it,
 sign <code>amount</code> USDC to <code>payTo</code> on <code>network</code>,
-re-POST the <code>resource.url</code> with <code>PAYMENT-SIGNATURE</code>.
+re-POST the <code>resource.url</code> with <code>X-PAYMENT</code>.
 Payment failed? Recovery recipes: <a href="/pay-failed">/pay-failed</a>.</p>
 <h2>Try free first</h2>
 <pre><code>curl -s https://${escHtml(item.host)}/sample</code></pre>
@@ -1747,7 +1747,7 @@ ${rows}
 <p><strong>Payable route:</strong> <code>POST ${escHtml(payableUrl)}</code> — required fields: <code>${escHtml((b.requiredFields || ["topic"]).join(", "))}</code></p>
 <p><strong>Example body:</strong></p>
 <pre><code>${escHtml(curlBody)}</code></pre>
-<p>Pay flow: POST without payment &rarr; read the <code>PAYMENT-REQUIRED</code> header &rarr; sign the USDC transferWithAuthorization (EIP-3009) &rarr; re-send with <code>PAYMENT-SIGNATURE</code>. A pre-built challenge for this bundle's exact price ships in the <code>x402-challenge</code> response header of this page.</p>
+<p>Pay flow: POST without payment &rarr; read the <code>PAYMENT-REQUIRED</code> header &rarr; sign the USDC transferWithAuthorization (EIP-3009) &rarr; re-send with <code>X-PAYMENT</code>. A pre-built challenge for this bundle's exact price ships in the <code>x402-challenge</code> response header of this page.</p>
 <p style="margin-top:1.5rem">&larr; <a href="/buy">Back to wall index</a> &middot; <a href="/buy/bundle/${escHtml(b.id)}?format=json">JSON</a> &middot; <a href="/explore">Explore the fleet</a></p>
 </body></html>`;
   res.type("text/html; charset=utf-8").send(html);
@@ -2343,7 +2343,7 @@ footer{margin-top:.5rem;color:#777;font-size:.72rem}</style>
 <h2>${escHtml(slug)}</h2>
 <p class="hook">${escHtml(hook)} ${escHtml(useCase)}</p>
 <p class="price">${escHtml(price)} USDC · pay-per-call · no API key</p>
-<p class="pay">Pay with x402 — sign the 402 challenge's USDC transferWithAuthorization on Base (eip155:8453), re-send with PAYMENT-SIGNATURE.</p>
+<p class="pay">Pay with x402 — sign the 402 challenge's USDC transferWithAuthorization on Base (eip155:8453), re-send with X-PAYMENT.</p>
 <a class="btn" href="${escHtml(buyUrl)}" target="_blank" rel="noopener">Pay once in curl — no API key</a>
 </div>
 <footer>USDC on Base · price from live 402 challenge · <a href="https://rae-fleet-router.fly.dev/buy" target="_blank" rel="noopener" style="color:#777">RAE Fleet /buy</a></footer>
@@ -2741,7 +2741,7 @@ const HOW_IT_WORKS_STEPS = [
   { n: 1, name: "Discover", detail: "Read https://rae-fleet-router.fly.dev/llms.txt or /.well-known/x402.json for the machine catalog, or GET /buy for one shareable pay-link page per fleet service.", url: "https://rae-fleet-router.fly.dev/llms.txt" },
   { n: 2, name: "Sample", detail: "GET /sample — free, shape-accurate synthetic bundle response. No payment, never a 402. Confirm the response shape fits your pipeline before spending a cent.", url: "https://rae-fleet-router.fly.dev/sample" },
   { n: 3, name: "Decode the 402", detail: "POST your chosen endpoint unpaid. HTTP 402 returns a base64 PAYMENT-REQUIRED header; decode it and copy accepts[0] verbatim: scheme exact, network eip155:8453, USDC 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913, payTo, amount in 6-decimal atomic units. The live challenge is authoritative.", url: "https://rae-fleet-router.fly.dev/pay-failed" },
-  { n: 4, name: "Sign + pay", detail: "Sign a USDC EIP-3009 transferWithAuthorization for accepts[0].amount to accepts[0].payTo from your own wallet (no prior approval needed, no custody), then re-send the same POST with the PAYMENT-SIGNATURE header.", url: "https://rae-fleet-router.fly.dev/pricing.md" },
+  { n: 4, name: "Sign + pay", detail: "Sign a USDC EIP-3009 transferWithAuthorization for accepts[0].amount to accepts[0].payTo from your own wallet (no prior approval needed, no custody), then re-send the same POST with the X-PAYMENT header.", url: "https://rae-fleet-router.fly.dev/pricing.md" },
   { n: 5, name: "Receipt", detail: "HTTP 200 returns the paid resource. The facilitator settles on-chain; your tx hash is the receipt. Failed? /pay-failed fixes the 4 real failure modes in 30 seconds.", url: "https://rae-fleet-router.fly.dev/terms.md" },
 ];
 
@@ -2842,7 +2842,7 @@ footer{margin-top:2rem;color:#555}</style>
 <div class="step"><b>1 · Pick a wall</b><br><select id="wall">${opts}</select></div>
 <div class="step"><b>2 · Unpaid POST</b> — we send it for you, expect HTTP 402.<pre id="s2">(run the walkthrough)</pre></div>
 <div class="step"><b>3 · Decode PAYMENT-REQUIRED</b> — base64 JSON; accepts[0] is authoritative.<pre id="s3"></pre></div>
-<div class="step"><b>4 · What a buyer does next</b> — sign a USDC EIP-3009 transferWithAuthorization for accepts[0].amount to accepts[0].payTo, re-send with PAYMENT-SIGNATURE. <i>The playground stops here — this is where money would move.</i></div>
+<div class="step"><b>4 · What a buyer does next</b> — sign a USDC EIP-3009 transferWithAuthorization for accepts[0].amount to accepts[0].payTo, re-send with X-PAYMENT. <i>The playground stops here — this is where money would move.</i></div>
 <p><b>The demo costs nothing; real calls start at $0.01.</b></p>
 <p><i>Every challenge you see above was emitted live by the wall you picked.</i><br>
 <i>No wallet, no keys, no custody — signing always stays on the buyer's side.</i><br>
@@ -3195,7 +3195,7 @@ function paidRouteQuote(routeKey) {
       price: (accepts && accepts.price) || null, asset: "USDC",
       network: (accepts && accepts.network) || NETWORK, payTo: PAY_TO,
       facilitator: CHALLENGE_FACILITATOR_URL },
-    how_to_pay: `POST JSON (schema at /.well-known/x402.json) WITHOUT payment to receive the 402 challenge (payment-required header AND body with payment_instructions), then resend with the PAYMENT-SIGNATURE header (x402 scheme 'exact', Base eip155:8453).`,
+    how_to_pay: `POST JSON (schema at /.well-known/x402.json) WITHOUT payment to receive the 402 challenge (payment-required header AND body with payment_instructions), then resend with the X-PAYMENT header (x402 scheme 'exact', Base eip155:8453).`,
     manifest: "/.well-known/x402",
     payment_instructions: PAYMENT_INSTRUCTIONS_402,
   };
