@@ -1,5 +1,6 @@
-# RAEN Fleet - Scheduled CVE Refresh
-# Re-scans this repo's latest :tag every night and alerts on new vulnerabilities
+# Nightly container CVE refresh (Trivy - free, no Docker subscription needed)
+# Replaces Docker Scout quickview: scout-action fails with
+# "could not authenticate: user githubactions not entitled to use Docker Scout".
 
 name: Scout - Nightly CVE Refresh
 
@@ -11,27 +12,15 @@ on:
 permissions:
   contents: read
 
-env:
-  DOCKER_USER: ${{ vars.DOCKER_USER || 'rogueshelby' }}
-  SCOUT_IMAGE: ${{ vars.DOCKER_USER || 'rogueshelby' }}/${{ vars.DOCKER_IMAGE_NAME || github.event.repository.name }}:latest
-
 jobs:
-  scout-refresh:
+  cve-refresh:
     runs-on: ubuntu-latest
     steps:
-      - name: Log in to Docker Hub
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      - name: Trivy image scan (CRITICAL/HIGH, report)
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          username: ${{ env.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_PAT }}
-
-      - name: Scout CVE scan
-        uses: docker/scout-action@481412c8b8de36d0f79e85aa382c60397466feb6
-        with:
-          command: cves
-          image: ${{ env.SCOUT_IMAGE }}
-          only-severities: critical,high
-          exit-code: false
-          summary: true
-          dockerhub-user: ${{ env.DOCKER_USER }}
-          dockerhub-password: ${{ secrets.DOCKER_PAT }}
+          image-ref: ${{ vars.DOCKER_USER || 'rogueshelby' }}/${{ vars.DOCKER_IMAGE_NAME || github.event.repository.name }}:latest
+          format: table
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '0'
