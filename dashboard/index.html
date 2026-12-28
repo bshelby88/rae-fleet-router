@@ -31,8 +31,8 @@ a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: un
 </style>
 </head>
 <body>
-<h1>RAE x402 Fleet — Live Status</h1>
-<p class="meta">Royal Agentic Enterprises · Base USDC · Chain eip155:8453 · Generated 2026-09-26 17:58 UTC</p>
+<h1>RAE x402 Fleet — Status Snapshot (2026-09-26)</h1>
+<p class="meta">Royal Agentic Enterprises · Base USDC · Chain eip155:8453 · Generated 2026-09-26 17:58 UTC · <strong>Static snapshot — not live.</strong> Live 402 challenges (<code>accepts[0].payTo</code>) are authoritative; the canonical treasury is <code>0x9B8a27e03CEbA490953cDa8AB1291c0E13bAf72f</code>.</p>
 
 <div class="summary">
 <div class="stat"><div class="num">9/9</div><div class="lbl">Services Healthy</div></div>
@@ -60,13 +60,15 @@ a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: un
 <tr><td>9</td><td><strong>dispatch</strong></td><td>Aggregator / intent routing</td><td class="price">$0.50</td><td><span class="ep">/dispatch</span></td><td><span class="status-yes">✅ Live</span></td><td><a href="https://dispatch-x402.fly.dev/.well-known/x402.json">x402</a> · <a href="https://dispatch-x402.fly.dev/openapi.json">openapi</a></td></tr>
 </tbody></table>
 <h2>Fleet Wallets (eth_call, 3-RPC consensus)</h2>
+<p class="note"><strong>Snapshot labels corrected 2026-12-27.</strong> Balances are historical (2026-09-26). The canonical treasury / payTo is <code>0x9B8a27e03CEbA490953cDa8AB1291c0E13bAf72f</code>; the retired treasury <code>0x7861db4e…0f1393</code> is no longer a valid payTo.</p>
 <table>
 <thead><tr><th>Wallet</th><th>Label</th><th>USDC</th><th>Role</th></tr></thead>
 <tbody>
 <tr><td class="wallet-addr">0xfBC0eb78...192240</td><td>agentcash (payer)</td><td class="wallet-usdc">2.332133</td><td>On-disk signer (payer)</td></tr>
-<tr><td class="wallet-addr">0x7861db4e...0f1393</td><td>treasury / payTo</td><td class="wallet-usdc">57.437345</td><td>Canonical treasury / payTo</td></tr>
+<tr><td class="wallet-addr">0x7861db4e...0f1393</td><td>retired treasury</td><td class="wallet-usdc">57.437345</td><td>Retired treasury — NOT a valid payTo (superseded by 0x9B8a…f72f)</td></tr>
+<tr><td class="wallet-addr">0x9b8a27e0...baf72f</td><td>canonical treasury</td><td class="wallet-usdc">—</td><td>Canonical treasury / payTo (0x9B8a27e03CEbA490953cDa8AB1291c0E13bAf72f)</td></tr>
 <tr><td class="wallet-addr">0x9e6a0ce7...b71770</td><td>CDP smart wallet</td><td class="wallet-usdc">74.424698</td><td>CDP custody</td></tr>
-<tr><td class="wallet-addr">0x9b8a2786...36f72f</td><td>legacy treasury</td><td class="wallet-usdc">26.696473</td><td>Legacy treasury (vault USDC_RECEIVER)</td></tr>
+<tr><td class="wallet-addr">0x9b8a2786...36f72f</td><td>twin address (stranded)</td><td class="wallet-usdc">26.696473</td><td>Twin address — NOT the canonical treasury (historical vault USDC_RECEIVER)</td></tr>
 </tbody></table>
 
 <h2>How to Call a Paid Endpoint</h2>
