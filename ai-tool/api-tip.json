@@ -1,0 +1,50 @@
+{
+  "type": "https://ercs.ethereum.org/ERCS/erc-8257#tool-manifest-v1",
+  "name": "raen-rae-fleet-router-api-tip",
+  "description": "Send a round-up gratuity to the RAE fleet treasury. POST desired amount (floor $0.01, cap $1.00), receive a receipt as JSON. A tip purchases goodwill only. Base USDC x402.",
+  "endpoint": "https://rae-fleet-router.fly.dev/api/tip",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "body": {
+        "type": "object",
+        "description": "JSON request body (see the live 402 challenge / x402 manifest)."
+      }
+    }
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "result": {
+        "type": "object"
+      },
+      "error": {
+        "type": "string"
+      }
+    }
+  },
+  "version": "1.0.0",
+  "tags": [
+    "x402",
+    "base",
+    "usdc",
+    "raen",
+    "rae-fleet-router"
+  ],
+  "pricing": [
+    {
+      "protocol": "x402",
+      "amount": "10000",
+      "asset": "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "recipient": "eip155:8453:0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+    }
+  ],
+  "verifiability": {
+    "tier": "self-attested",
+    "execution": "Live HTTP endpoint on Fly.io; settles USDC on Base mainnet via the RAEN x402 facilitator. The live 402 challenge at call time is authoritative."
+  },
+  "creatorAddress": "0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+}

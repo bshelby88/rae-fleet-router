@@ -804,7 +804,7 @@ function registerDiscoveryEndpoints(serverApp, routes, serviceInfo) {
     const parts = rk.trim().split(/\s+/);
     if (parts.length < 2) continue;
     const method = parts[0].toLowerCase(), path = parts[1];
-    x402Manifest.endpoints[path] = { method: method.toUpperCase(), accepts: rv.accepts, description: rv.description, mimeType: rv.mimeType };
+    x402Manifest.endpoints[path] = { method: method.toUpperCase(), accepts: rv.accepts, description: rv.description, mimeType: rv.mimeType, ...(rv.extensions ? { extensions: rv.extensions } : {}) };
     if (!openapi.paths[path]) openapi.paths[path] = {};
     const rawPrice = rv.accepts && rv.accepts.price ? String(rv.accepts.price).replace("$","") : "0.10";
     openapi.paths[path][method] = {
@@ -817,6 +817,8 @@ function registerDiscoveryEndpoints(serverApp, routes, serviceInfo) {
   }
   serverApp.get("/.well-known/x402.json", (req, res) => res.json(x402Manifest));
     serverApp.get("/.well-known/x402", (req, res) => res.json(x402Manifest));
+  // ERC-8257 ai-tool manifests (free discovery, before paymentMiddleware).
+  require("./ai-tool-route.cjs")(serverApp);
     serverApp.get("/.well-known/402index-verify.txt", (req, res) => res.type("text/plain").send("377b4dde79d38727099d60ea1c4ee99cb794c3e6dc30997927bf098087bf1f1e"));
   serverApp.get("/openapi.json", (req, res) => res.json(openapi));
   serverApp.get("/pricing.md", (req, res) => res.type("text/markdown; charset=utf-8").send(pricingMarkdown()));
@@ -1321,6 +1323,21 @@ function buyCachedChallenge(item) {
 }
 
 // --- slug -> wall resolution (deterministic, single-wall page fetch) --------
+// `/buy/<slug>` used to be reachable only with the exact slug emitted by `/buy`.
+// A wall's Fly app name (/buy/nft-alpha-x402), mixed case (/buy/NFT-Alpha), or the
+// literal OpenAPI template (/buy/{slug}) all 404'd, which breaks the purchase funnel
+// for anyone following app names, docs, or hand-typed links. Resolve those to the
+// canonical item (or the index) instead of returning 404.
+function buyResolveSlug(slug) {
+  const raw = String(slug || "").trim().toLowerCase();
+  if (!raw || raw === "{slug}" || raw === ":slug") return { redirect: "/buy" };
+  if (raw.endsWith("-x402")) {
+    const base = raw.slice(0, -"-x402".length);
+    if (BUY_WALLS.some((w) => w.slug === base)) return { redirect: "/buy/" + base };
+  }
+  return { slug: raw };
+}
+
 function buyWallForSlug(slug) {
   const prefix = String(slug || "").split("__")[0];
   return BUY_WALLS.find((w) => w.slug === prefix) || null;
@@ -1753,19 +1770,50 @@ ${rows}
   res.type("text/html; charset=utf-8").send(html);
 });
 
+function renderBuyNotFoundHtml(slug) {
+  const links = BUY_WALLS.map((w) => `<li><a href="/buy/${escHtml(w.slug)}">${escHtml(w.slug)}</a></li>`).join("\n");
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unknown buy link — RAE Fleet</title>
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#111;line-height:1.5}
+code{background:#f5f5f5;padding:.1em .3em;border-radius:3px;font-size:.85em;word-break:break-all}li{margin:.2rem 0}</style>
+</head><body>
+<h1>Unknown buy link</h1>
+<p>No service matches <code>${escHtml(slug)}</code> — the link may have a typo, or the service slug changed.</p>
+<p><a href="/buy"><strong>Browse all buy links</strong></a>, or jump straight to a wall:</p>
+<ul>
+${links}
+</ul>
+<p>Machine variants: <code>GET /buy?format=json</code> (index) &middot; <code>GET /buy/${escHtml(slug)}?format=json</code> (404 JSON)</p>
+</body></html>`;
+}
+
 app.get("/buy/:slug", async (req, res) => {
-  const slug = decodeURIComponent(req.params.slug || "");
-  const page = await buyPage(slug);
+  let slug = String(req.params.slug || "");
+  try {
+    slug = decodeURIComponent(slug);
+  } catch (_e) {
+    slug = ""; // malformed percent-encoding is just an unknown slug, never a 500
+  }
   res.set("Cache-Control", "public, max-age=60");
-  if (page.code === 404) return res.status(404).json(page.json);
+  const resolved = buyResolveSlug(slug);
+  if (resolved.redirect) return res.redirect(302, resolved.redirect);
+  slug = resolved.slug;
+  const wantsJson = String(req.query.format || "").toLowerCase() === "json" || !/text\/html/i.test(String(req.headers.accept || ""));
+  const page = await buyPage(slug);
+  if (page.code === 404) {
+    if (wantsJson) return res.status(404).json(page.json);
+    return res.status(404).type("text/html; charset=utf-8").send(renderBuyNotFoundHtml(slug));
+  }
   if (page.code === 503) {
     res.set("Retry-After", BUY_RETRY_AFTER);
     return res.status(503).json(page.json);
   }
   if (String(req.query.format || "").toLowerCase() === "json") return res.json(page.json);
-    const giftNote = String(req.query.gift_note || req.query.gift || "").trim();
-    res.type("text/html; charset=utf-8").send(renderBuyPageHtml(page.item, page, giftNote));
-  });
+  const giftNote = String(req.query.gift_note || req.query.gift || "").trim();
+  res.type("text/html; charset=utf-8").send(renderBuyPageHtml(page.item, page, giftNote));
+});
 
   // Base mainnet public client for on-chain queries (eth_getTransactionReceipt, etc.)
   const BASE_RPC_URL = process.env.BASE_RPC_URL || "https://mainnet.base.org";
@@ -3203,7 +3251,34 @@ function paidRouteQuote(routeKey) {
 for (const routeKey of Object.keys(PAID_ROUTES)) {
   const path = routeKey.split(" ")[1];
   if (!path.startsWith("/api/")) continue;
-  app.get(path, (_req, res) => res.status(402).json(paidRouteQuote(routeKey)));
+  app.get(path, (req, res) => {
+    const quote = paidRouteQuote(routeKey);
+    // [GET-TWIN-CHALLENGE] 2026-12-12: the twin must carry the base64
+    // payment-required challenge header built from the SAME accepts
+    // constants as the paid gate (battery T4) — a body-only quote is
+    // undecodable for spec decoders. Never settles, never calls the gate.
+    const cfg = PAID_ROUTES[routeKey];
+    const a = (cfg && cfg.accepts) || {};
+    const amount = String(Math.round(parseFloat(String(a.price || "0").replace("$", "")) * 1e6));
+    const accepts = [{
+      scheme: a.scheme || "exact",
+      network: a.network || NETWORK,
+      amount,
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      payTo: a.payTo || PAY_TO,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USD Coin", version: "2", ...(a.extra || {}) },
+    }];
+    const challenge = {
+      x402Version: 2,
+      error: "Payment required",
+      resource: { url: `https://rae-fleet-router.fly.dev${path}`, mimeType: "application/json", serviceName: "rae-fleet-router" },
+      accepts,
+      extensions: (cfg && cfg.extensions) || {},
+    };
+    res.set("payment-required", Buffer.from(JSON.stringify(challenge)).toString("base64"));
+    res.status(402).json({ ...quote, accepts });
+  });
 }
 
 app.use(paymentMiddleware(PAID_ROUTES, x402Server, undefined, undefined, false));
@@ -3241,4 +3316,4 @@ if (require.main === module) {
 // test_pay_failed.cjs (PLAN-32 recovery-surface acceptance), and
 // test_buy_routes.cjs (EXEC-88 hosted pay-link acceptance).
 module.exports = { app, BUNDLE_LADDER, bundleSumOfParts, PAID_ROUTES, FLEET, bundleBodyErrors, payFailedJson, payFailedMarkdown, payFailedModes, CANONICAL_PAY_TO, benchmarksJson, benchmarksMarkdown, BENCHMARK_SURVEY,
-  BUY_WALLS, buySlugTail, microFromPrice, usdFromMicro, buyGuard, buyItemsFromManifest, buildBuyIndex, buyPage, extractEmbeddedPR, embedPaymentRequirements, buyCache, MAINNET_USDC, catalogWallItems };
+  BUY_WALLS, buySlugTail, buyResolveSlug, microFromPrice, usdFromMicro, buyGuard, buyItemsFromManifest, buildBuyIndex, buyPage, extractEmbeddedPR, embedPaymentRequirements, buyCache, MAINNET_USDC, catalogWallItems };

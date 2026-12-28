@@ -1,0 +1,65 @@
+{
+  "type": "https://ercs.ethereum.org/ERCS/erc-8257#tool-manifest-v1",
+  "name": "raen-rae-fleet-router-api-fleet-bundle",
+  "description": "Compose multiple RAE fleet services into one paid bundle by topic on Base. POST {topic}, receive assembled results from nft-alpha, power-pack, and tradingagents as JSON. $0.03 per call, Base USDC x402.",
+  "endpoint": "https://rae-fleet-router.fly.dev/api/fleet-bundle",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "topic": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Topic/keyword to research (e.g., 'Azuki', 'consumer debt')",
+        "example": "Azuki"
+      },
+      "email_subject": {
+        "type": "string",
+        "minLength": 3,
+        "description": "Optional: subject line for outreach scoring"
+      },
+      "email_body": {
+        "type": "string",
+        "minLength": 20,
+        "description": "Optional: email body for outreach scoring"
+      }
+    },
+    "required": [
+      "topic"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "result": {
+        "type": "object"
+      },
+      "error": {
+        "type": "string"
+      }
+    }
+  },
+  "version": "1.0.0",
+  "tags": [
+    "x402",
+    "base",
+    "usdc",
+    "raen",
+    "rae-fleet-router"
+  ],
+  "pricing": [
+    {
+      "protocol": "x402",
+      "amount": "30000",
+      "asset": "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "recipient": "eip155:8453:0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+    }
+  ],
+  "verifiability": {
+    "tier": "self-attested",
+    "execution": "Live HTTP endpoint on Fly.io; settles USDC on Base mainnet via the RAEN x402 facilitator. The live 402 challenge at call time is authoritative."
+  },
+  "creatorAddress": "0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+}

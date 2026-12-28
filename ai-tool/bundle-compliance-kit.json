@@ -1,0 +1,78 @@
+{
+  "type": "https://ercs.ethereum.org/ERCS/erc-8257#tool-manifest-v1",
+  "name": "raen-rae-fleet-router-bundle-compliance-kit",
+  "description": "Run a compliance pass in one call: forge an evidence-grade credit dispute pack AND analyze contract text for renewal/liability traps. POST {creditor, text, reason?, focus?}, receive dispute pack + contract findings as JSON. $0.35 per call, Base USDC x402.",
+  "endpoint": "https://rae-fleet-router.fly.dev/api/bundle/compliance-kit",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "creditor": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Creditor/collection agency name for the dispute pack",
+        "example": "Acme Collections LLC"
+      },
+      "reason": {
+        "type": "string",
+        "description": "Optional dispute reason",
+        "example": "Debt is not mine / inaccurate reporting"
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Contract text to analyze",
+        "example": "This agreement auto-renews every twelve months unless cancelled sixty days prior."
+      },
+      "focus": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Optional analysis focus areas",
+        "example": [
+          "renewal",
+          "liability"
+        ]
+      }
+    },
+    "required": [
+      "creditor",
+      "text"
+    ]
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "result": {
+        "type": "object"
+      },
+      "error": {
+        "type": "string"
+      }
+    }
+  },
+  "version": "1.0.0",
+  "tags": [
+    "x402",
+    "base",
+    "usdc",
+    "raen",
+    "rae-fleet-router"
+  ],
+  "pricing": [
+    {
+      "protocol": "x402",
+      "amount": "350000",
+      "asset": "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "recipient": "eip155:8453:0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+    }
+  ],
+  "verifiability": {
+    "tier": "self-attested",
+    "execution": "Live HTTP endpoint on Fly.io; settles USDC on Base mainnet via the RAEN x402 facilitator. The live 402 challenge at call time is authoritative."
+  },
+  "creatorAddress": "0x9b8a27e03ceba490953cda8ab1291c0e13baf72f"
+}

@@ -25,7 +25,7 @@
 process.env.X402_PAY_TO = process.env.X402_PAY_TO || "0x0000000000000000000000000000000000000001";
 process.env.ROUTER_KEY = process.env.ROUTER_KEY || "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // public Hardhat test key #0
 
-const { app, CANONICAL_PAY_TO, MAINNET_USDC, BUY_WALLS, buySlugTail, microFromPrice, usdFromMicro, buyGuard, extractEmbeddedPR, buyCache } = require("./index.js");
+const { app, CANONICAL_PAY_TO, MAINNET_USDC, BUY_WALLS, buySlugTail, buyResolveSlug, microFromPrice, usdFromMicro, buyGuard, extractEmbeddedPR, buyCache } = require("./index.js");
 
 let failures = 0;
 let checks = 0;
@@ -168,6 +168,13 @@ async function main() {
   // 2026-11-11 sweep dropped royal-feel + raen-portfolio (suspended walls);
   // the contract shrinks from 14 walls / 27 slugs to 12 walls / 23 slugs.
   check("BUY_WALLS covers 12 walls", BUY_WALLS.length === 12);
+  // 2026-12-27: /buy/<slug> slug robustness (app-name aliases, case, literal template)
+  check("resolve: app name nft-alpha-x402 -> redirect /buy/nft-alpha", buyResolveSlug("nft-alpha-x402").redirect === "/buy/nft-alpha", JSON.stringify(buyResolveSlug("nft-alpha-x402")));
+  check("resolve: every wall app name aliases to its canonical slug", BUY_WALLS.every((w) => { const r = buyResolveSlug(w.app); return r.redirect ? r.redirect === "/buy/" + w.slug : r.slug === w.slug; }));
+  check("resolve: literal template {slug} -> redirect /buy", buyResolveSlug("{slug}").redirect === "/buy", JSON.stringify(buyResolveSlug("{slug}")));
+  check("resolve: mixed case NFT-Alpha -> slug nft-alpha", buyResolveSlug("NFT-Alpha").slug === "nft-alpha", JSON.stringify(buyResolveSlug("NFT-Alpha")));
+  check("resolve: canonical slug untouched", buyResolveSlug("royal-ruby").slug === "royal-ruby" && buyResolveSlug("vault-pro__scaffold-agent").slug === "vault-pro__scaffold-agent");
+  check("resolve: unknown -x402 slug is NOT redirected to a wall", !buyResolveSlug("not-a-wall-x402").redirect && buyResolveSlug("not-a-wall-x402").slug === "not-a-wall-x402");
 
   global.fetch = mockFetch;
   const server = app.listen(0);
@@ -248,6 +255,31 @@ async function main() {
     check("unknown slug -> 404 JSON", rU.status === 404);
     const jU = await rU.json();
     check("404 shape {error,buy_index}", jU.error === "unknown slug" && jU.buy_index === "/buy");
+
+    // 2026-12-27: the purchase funnel must survive realistic slug variants
+    const rAlias = await fetch(`${base}/buy/nft-alpha-x402`, { redirect: "manual" });
+    check("app-name slug /buy/nft-alpha-x402 -> 302 to /buy/nft-alpha", rAlias.status === 302 && rAlias.headers.get("location") === "/buy/nft-alpha", `${rAlias.status} ${rAlias.headers.get("location")}`);
+    const rAliasFollow = await fetch(`${base}/buy/nft-alpha-x402`);
+    const htmlAliasFollow = await rAliasFollow.text();
+    check("app-name slug resolves to the nft-alpha pay page", rAliasFollow.status === 200 && htmlAliasFollow.includes("nft-alpha-x402.fly.dev/api/nft-signal") && !!extractEmbeddedPR(htmlAliasFollow), `got ${rAliasFollow.status}`);
+    const rTpl = await fetch(`${base}/buy/%7Bslug%7D`, { redirect: "manual" });
+    check("literal template /buy/{slug} -> 302 /buy", rTpl.status === 302 && rTpl.headers.get("location") === "/buy", `${rTpl.status} ${rTpl.headers.get("location")}`);
+    const rCase = await fetch(`${base}/buy/NFT-Alpha`);
+    check("mixed-case /buy/NFT-Alpha -> 200 pay page", rCase.status === 200, `got ${rCase.status}`);
+    const rUnknownHtml = await fetch(`${base}/buy/no-such-thing`, { headers: { Accept: "text/html" } });
+    const htmlUnknown = await rUnknownHtml.text();
+    check("unknown slug (browser Accept) -> 404 HTML", rUnknownHtml.status === 404 && String(rUnknownHtml.headers.get("content-type") || "").includes("text/html"));
+    check("404 HTML links every wall + /buy", BUY_WALLS.every((w) => htmlUnknown.includes(`href="/buy/${w.slug}"`)) && htmlUnknown.includes('href="/buy"'));
+    check("404 HTML echoes no raw script", !/<script/i.test(htmlUnknown));
+    const rUnknownJsonHtml = await fetch(`${base}/buy/no-such-thing?format=json`, { headers: { Accept: "text/html" } });
+    check("unknown slug ?format=json wins over Accept -> 404 JSON", rUnknownJsonHtml.status === 404 && String(rUnknownJsonHtml.headers.get("content-type") || "").includes("application/json"));
+    const rUnknownTail = await fetch(`${base}/buy/nft-alpha__nope`);
+    check("unknown tail on known wall -> 404 JSON", rUnknownTail.status === 404 && (await rUnknownTail.json()).error === "unknown slug");
+    const rBadEnc = await fetch(`${base}/buy/%E0%A4%A`);
+    check("malformed percent-encoding is not a 500", rBadEnc.status < 500, `got ${rBadEnc.status}`);
+    const rHtmlXss = await fetch(`${base}/buy/%3Cscript%3Ealert(1)%3C%2Fscript%3E`, { headers: { Accept: "text/html" } });
+    const htmlXss = await rHtmlXss.text();
+    check("404 HTML escapes the requested slug", rHtmlXss.status === 404 && !htmlXss.includes("<script>alert(1)</script>") && htmlXss.includes("&lt;script&gt;"));
 
     buyCache.clear();
     wireOverrides.set("GET https://nanobanana-x402.fly.dev/.well-known/x402.json", { manifestFail: true });
