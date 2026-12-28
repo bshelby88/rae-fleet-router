@@ -2,9 +2,11 @@
 // Asserts: (1) GET /pay-failed returns 200 markdown containing all 4 failure
 // modes + canonical payTo/network/USDC/facilitator; (2) ?format=json returns
 // valid JSON with 4 modes, each carrying a machine-readable retry_recipe with
-// endpoint, network, payTo, facilitator; (3) the 4xx (400) pre-validation
-// response links to /pay-failed; (4) the free page is NEVER payment-gated
-// (no PAYMENT-REQUIRED header) and /pricing.md + /llms.txt reference it.
+// endpoint, network, payTo, facilitator; (3) an unpaid POST with an invalid
+// body meets the 402 challenge (402-first; the EXEC-41 pre-gate 400 was retired
+// 2026-11-22) and carries payment_instructions; (4) the free page is NEVER
+// payment-gated (no PAYMENT-REQUIRED header) and /pricing.md + /llms.txt
+// reference it.
 // Run: node test_pay_failed.cjs   (no secrets needed — dummy env only)
 process.env.X402_PAY_TO = process.env.X402_PAY_TO || "0x0000000000000000000000000000000000000001";
 process.env.ROUTER_KEY = process.env.ROUTER_KEY || "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // public Hardhat test key #0
@@ -66,13 +68,25 @@ async function main() {
     check("json.canonical payTo exact", j.canonical && j.canonical.payTo === CANONICAL_PAY_TO);
   }
 
-  // (3) a captured 4xx links to the page
-  const r400 = await fetch(`${base}/api/bundle/market-starter`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
-  });
-  check("invalid-body 4xx -> 400", r400.status === 400, `got ${r400.status}`);
-  const j400 = await r400.json();
-  check("400 body links to /pay-failed", String(j400["x-recovery"] || "").includes("/pay-failed"), j400["x-recovery"]);
+  // (3) [402-FIRST] an unpaid POST on a paid route — even with an invalid body —
+  // must meet the 402 challenge, never a bare pre-gate 400. The EXEC-41
+  // 400-before-402 validation was retired 2026-11-22 (see index.js [402-FIRST]);
+  // after payment the handler still rejects invalid bodies with 400.
+  // x402Server.initialize() runs async on boot, so retry while it returns 500.
+  let r402 = null;
+  for (let i = 0; i < 40; i++) {
+    r402 = await fetch(`${base}/api/bundle/market-starter`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
+    });
+    if (r402.status !== 500) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  check("invalid-body unpaid -> 402 (402-first, never 400)", r402.status === 402, `got ${r402.status}`);
+  check("402 carries payment-required challenge header", !!r402.headers.get("payment-required"));
+  const j402 = await r402.json();
+  check("402 body carries payment_instructions", !!(j402 && j402.payment_instructions));
+  check("402 payment_instructions point at the claims surface",
+    JSON.stringify(j402.payment_instructions || {}).includes("/storefront/claims"));
 
   // (4) discovery surfaces reference the page
   const rPricing = await fetch(`${base}/pricing.md`);
