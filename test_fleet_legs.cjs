@@ -7,7 +7,7 @@
 process.env.X402_PAY_TO = process.env.X402_PAY_TO || "0x0000000000000000000000000000000000000001";
 process.env.ROUTER_KEY = process.env.ROUTER_KEY || "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // public Hardhat test key #0
 
-const { FLEET } = require("./index.js");
+const { FLEET, legBody } = require("./index.js");
 
 let failures = 0;
 function check(name, cond, detail) {
@@ -29,6 +29,14 @@ check("opensea-data-x402: buildUrl falls back to a default slug",
   od && typeof od.buildUrl === "function" ? od.buildUrl({}) : "no buildUrl");
 check("opensea-data-x402: no POST /api leg left",
   od && !/\.fly\.dev\/api$/.test(od.url));
+
+// legBody: valid JSON is returned whole (no mid-string truncation), non-JSON is capped.
+const bigJson = JSON.stringify({ ok: true, rows: Array.from({ length: 200 }, (_, i) => ({ i, name: "x".repeat(40) })) });
+check("legBody: keeps >1000-char JSON parseable",
+  bigJson.length > 1000 && legBody(bigJson) === bigJson && JSON.parse(legBody(bigJson)).rows.length === 200,
+  `${bigJson.length} chars`);
+check("legBody: caps non-JSON text at 1000 chars",
+  legBody("not json ".repeat(500)).length === 1000);
 
 async function liveProbe() {
   const payload = { collection: "pudgypenguins", topic: "Azuki", creditor: "Acme", text: "The agreement auto-renews unless cancelled sixty days prior." };

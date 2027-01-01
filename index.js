@@ -130,6 +130,13 @@ const FLEET = {
   "vault-pro-x402": { url: "https://vault-pro-x402.fly.dev/api/scaffold-project", price: 50000 },
 };
 
+// Keep JSON legs parseable: byte-slicing a JSON body turns a valid response into invalid
+// JSON (the old 1000-char cap did exactly that to opensea-data's 3 KB document).
+// Valid JSON passes through whole; non-JSON text is still capped at 1000 chars.
+function legBody(text) {
+  try { JSON.parse(text); return text; } catch (e) { return text.slice(0, 1000); }
+}
+
 async function callFleetService(name, payload) {
   const svc = FLEET[name];
   if (!svc) return { error: `unknown service: ${name}` };
@@ -186,9 +193,9 @@ async function callFleetService(name, payload) {
       body: JSON.stringify(payload),
     });
     const body2 = await res2.text();
-    // Keep the body parseable: a 1000-char slice of a 3 KB JSON document is invalid JSON.
-    // Cap generous bodies at 8000 chars; short ones pass through untouched.
-    return { status: res2.status, body: body2.length > 8000 ? body2.slice(0, 8000) : body2 };
+    // Keep the body parseable: the old 1000-char slice turned a 3 KB JSON document into
+    // invalid JSON. JSON legs pass through whole; non-JSON text is still capped at 1000 chars.
+    return { status: res2.status, body: legBody(body2) };
   } catch (e) {
     return { error: e.message };
   }
@@ -3339,5 +3346,5 @@ if (require.main === module) {
 // test_prevalidation.cjs (EXEC-41 charging-order acceptance),
 // test_pay_failed.cjs (PLAN-32 recovery-surface acceptance), and
 // test_buy_routes.cjs (EXEC-88 hosted pay-link acceptance).
-module.exports = { app, BUNDLE_LADDER, bundleSumOfParts, PAID_ROUTES, FLEET, bundleBodyErrors, payFailedJson, payFailedMarkdown, payFailedModes, CANONICAL_PAY_TO, benchmarksJson, benchmarksMarkdown, BENCHMARK_SURVEY,
+module.exports = { app, BUNDLE_LADDER, bundleSumOfParts, PAID_ROUTES, FLEET, legBody, bundleBodyErrors, payFailedJson, payFailedMarkdown, payFailedModes, CANONICAL_PAY_TO, benchmarksJson, benchmarksMarkdown, BENCHMARK_SURVEY,
   BUY_WALLS, buySlugTail, buyResolveSlug, microFromPrice, usdFromMicro, buyGuard, buyItemsFromManifest, buildBuyIndex, buyPage, extractEmbeddedPR, embedPaymentRequirements, buyCache, MAINNET_USDC, catalogWallItems };
