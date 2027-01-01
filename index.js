@@ -112,7 +112,15 @@ const FLEET = {
   "nft-alpha-x402": { url: "https://nft-alpha-x402.fly.dev/api/nft-signal", price: 5000 },
   "power-pack-x402": { url: "https://power-pack-x402.fly.dev/api/score-email", price: 10000 },
   "tradingagents-x402": { url: "https://tradingagents-x402.fly.dev/api/analyze-ticker", price: 50000 },
-  "opensea-data-x402": { url: "https://opensea-data-x402.fly.dev/api", price: 10000 },
+  // opensea-data-x402: the old POST /api handler is gone (live probe 2027-01-01 -> 404
+  // "Cannot POST /api"), which made the opensea-data leg fail in every bundle. The live
+  // paid surface is GET /api/collection/:slug ($0.005, collection metadata + stats).
+  "opensea-data-x402": {
+    url: "https://opensea-data-x402.fly.dev/api/collection",
+    method: "GET",
+    buildUrl: (payload) => `https://opensea-data-x402.fly.dev/api/collection/${encodeURIComponent((payload && payload.collection) || "pudgypenguins")}`,
+    price: 5000,
+  },
   "suprapack-x402": { url: "https://suprapack-x402.fly.dev/api/find-skill", price: 5000 },
   "nanobanana-x402": { url: "https://nanobanana-x402.fly.dev/api/generate-image", price: 10000 },
   // EXEC-146 — compliance-kit + full-stack bundle legs (prices verified live
@@ -125,10 +133,15 @@ const FLEET = {
 async function callFleetService(name, payload) {
   const svc = FLEET[name];
   if (!svc) return { error: `unknown service: ${name}` };
+  // A leg may be GET with a per-payload URL (opensea-data GET /api/collection/:slug);
+  // every other leg is a fixed POST endpoint with a JSON body.
+  const method = svc.method || "POST";
+  const targetUrl = typeof svc.buildUrl === "function" ? svc.buildUrl(payload) : svc.url;
+  const isGet = method === "GET";
   try {
     // 1) unpaid probe
-    const res = await fetch(svc.url, {
-      method: "POST",
+    const res = await fetch(targetUrl, isGet ? { method } : {
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -164,13 +177,18 @@ async function callFleetService(name, payload) {
     const hdr = Buffer.from(JSON.stringify(paymentPayload)).toString("base64");
 
     // 3) paid call
-    const res2 = await fetch(svc.url, {
-      method: "POST",
+    const res2 = await fetch(targetUrl, isGet ? {
+      method,
+      headers: { "PAYMENT-SIGNATURE": hdr },
+    } : {
+      method,
       headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": hdr },
       body: JSON.stringify(payload),
     });
     const body2 = await res2.text();
-    return { status: res2.status, body: body2.slice(0, 1000) };
+    // Keep the body parseable: a 1000-char slice of a 3 KB JSON document is invalid JSON.
+    // Cap generous bodies at 8000 chars; short ones pass through untouched.
+    return { status: res2.status, body: body2.length > 8000 ? body2.slice(0, 8000) : body2 };
   } catch (e) {
     return { error: e.message };
   }
@@ -443,7 +461,7 @@ function bundlePayloadFor(name, body) {
   const topic = String(body.topic || "");
   const collection = (topic || "boredapeyachtclub").toLowerCase().replace(/\s+/g, "-");
   switch (name) {
-    case "opensea-data-x402": return { collection, action: body.action || "floor" };
+    case "opensea-data-x402": return { collection };
     case "nft-alpha-x402": return { collection };
     case "suprapack-x402": return { query: body.query || topic };
     case "nanobanana-x402": return { prompt: body.prompt || `Illustration for topic: ${topic}` };
@@ -844,8 +862,14 @@ function sampleJson() {
   const demo = BUNDLE_LADDER.find((b) => b.id === "market-starter") || BUNDLE_LADDER[0];
   const syntheticLegs = {
     "opensea-data": {
-      ok: true, collection: "azuki", action: "floor",
-      floor_price: { value: 4.87, currency: "ETH", symbol: "WETH", source: "synthetic-demo" },
+      ok: true, source: "opensea", cached: false,
+      data: {
+        collection: { collection: "azuki", name: "Azuki", description: "Synthetic demo collection metadata.", opensea_url: "https://opensea.io/collection/azuki" },
+        stats: {
+          total: { volume: 512340.55, volume_symbol: "ETH", sales: 12345, num_owners: 5120, floor_price: 4.87, floor_price_symbol: "ETH" },
+          intervals: [{ interval: "one_day", volume: 42.1, volume_symbol: "ETH", sales: 9 }],
+        },
+      },
       _synthetic_demo: true,
     },
     "nft-alpha": {
