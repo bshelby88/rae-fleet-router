@@ -36,5 +36,13 @@ for (const b of BUNDLE_LADDER) {
 }
 check("fleet-bundle route still registered", !!PAID_ROUTES["POST /api/fleet-bundle"]);
 
+// Cycle 032: Bazaar search metadata — every paid route carries 1-5 printable-ASCII tags (<=32 chars)
+for (const [rk, rv] of Object.entries(PAID_ROUTES)) {
+  const tags = rv.tags;
+  check(`${rk}: has 1-5 valid Bazaar tags`, Array.isArray(tags) && tags.length >= 1 && tags.length <= 5 &&
+    tags.every((t) => typeof t === "string" && t.length >= 1 && t.length <= 32 && /^[ -~]+$/.test(t)),
+    JSON.stringify(tags));
+}
+
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} TEST(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
