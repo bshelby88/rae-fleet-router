@@ -217,14 +217,55 @@ app.use(express.json({ limit: "1mb" }));
 const { coinbaseOAuthMiddleware, requireCoinbaseAuth } = require("./lib/coinbase-oauth-middleware");
 app.use(coinbaseOAuthMiddleware);
 
-// EXEC-121: Buyer-facing fleet health page — probes all 15 walls' /health endpoints
+// EXEC-121: Buyer-facing fleet health page — probes all 12 walls' /health endpoints
 // and renders HTML with green/yellow/red status indicators, uptime %, last-checked timestamp.
 // Also supports ?format=json for machine consumption. Free route (above paymentMiddleware).
 const HEALTH_PROBE_TIMEOUT_MS = 5000;
 
+// 2027-01-02 (hermes): BUY_WALLS includes rae-fleet-router itself, so GET /health used to fetch
+// its own /health recursively. Every self row hit the 5 s probe timeout: the page always reported
+// the router as DOWN (1 down, 91.7% uptime) and took 5-7 s. A process that is answering /health
+// is alive by definition — never probe yourself.
+const SELF_APP = process.env.FLY_APP_NAME || "rae-fleet-router";
+
+// Cache + stale-while-revalidate: probing every wall on each request makes /health slow
+// (autostopped walls cold-start; 5 s per-probe timeout). Serve the last snapshot, refresh in
+// the background, and dedupe concurrent probes.
+const HEALTH_CACHE_TTL_MS = Number(process.env.HEALTH_CACHE_TTL_MS) || 30000;
+let healthSnapshot = null; // { results, generatedUtc, at }
+let healthInflight = null;
+
+function refreshWallHealth() {
+  if (!healthInflight) {
+    healthInflight = Promise.all(BUY_WALLS.map(probeWallHealth))
+      .then((results) => {
+        healthSnapshot = { results, generatedUtc: new Date().toISOString(), at: Date.now() };
+        return healthSnapshot;
+      })
+      .finally(() => { healthInflight = null; });
+  }
+  return healthInflight;
+}
+
+async function getWallHealth() {
+  if (!healthSnapshot) return refreshWallHealth();
+  if (Date.now() - healthSnapshot.at >= HEALTH_CACHE_TTL_MS) refreshWallHealth().catch(() => {});
+  return healthSnapshot;
+}
+
+// Cheap liveness for platform checks and probes (does not probe other walls).
+app.get("/healthz", (_req, res) => res.json({ status: "ok", service: "RAE Fleet Router" }));
+
 async function probeWallHealth(wall) {
   const host = wall.app + ".fly.dev";
   const url = `https://${host}/health`;
+  if (wall.app === SELF_APP) {
+    return {
+      slug: wall.slug, host, url,
+      status: 200, ok: true, elapsed_ms: 0,
+      service: "RAE Fleet Router", network: null, payTo: null, error: null, self: true,
+    };
+  }
   const start = Date.now();
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
@@ -310,8 +351,7 @@ ${rows}
 
 app.get("/health", async (req, res) => {
   const format = req.query.format || "html";
-  const results = await Promise.all(BUY_WALLS.map(probeWallHealth));
-  const generatedUtc = new Date().toISOString();
+  const { results, generatedUtc } = await getWallHealth();
   if (format === "json") {
     return res.json({
       generated_utc: generatedUtc,

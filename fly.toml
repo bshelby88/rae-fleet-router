@@ -22,7 +22,9 @@ app = "rae-fleet-router"
     interval = "15s"
     grace_period = "5s"
     method = "get"
-    path = "/health"
+    # Liveness check: /healthz answers immediately without probing the other walls
+    # (/health is the buyer-facing fleet page and may probe 11 walls on a cold cache).
+    path = "/healthz"
     timeout = "2s"
     protocol = "http"
 
