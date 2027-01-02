@@ -339,8 +339,8 @@ app.get("/auth/coinbase/status", (req, res) => {
   });
 });
 
-app.get("/", (_req, res) =>
-  res.json({
+function rootHandshake() {
+  return {
     service: "RAE Fleet Router",
     operator: "Royal Agentic Enterprises",
     description: "Agent-to-agent x402 payment router and fleet service catalog.",
@@ -352,8 +352,17 @@ app.get("/", (_req, res) =>
       manifest: "/.well-known/x402.json",
     },
     contact: "jadedfocus@gmail.com",
-  }),
-);
+  };
+}
+app.get("/", (_req, res) => res.json(rootHandshake()));
+// [POST-ROOT] 2027-01-01 CLOSER (CROWN-20270101-POST-ROOT-404-7-WALLS): agents probe the root
+// with POST too. Any non-GET/HEAD root request gets the same machine handshake as
+// Accept: application/json instead of Express's HTML "Cannot POST /" 404.
+app.all("/", (req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  res.set("Allow", "GET, HEAD, OPTIONS");
+  res.json(rootHandshake());
+});
 
 const BUNDLE_INPUT_SCHEMA = {
   type: "object",
@@ -413,11 +422,18 @@ const bundleRoute = {
 };
 
 // ---------------------------------------------------------------------------
-// STRAT-26 bundle ladder — curated bundles each priced STRICTLY BELOW the sum
-// of their live per-call parts (verified against /pricing.md +
-// /.well-known/x402.json on 2026-09-21T12:15Z). Single source of truth: the
-// /pricing.md, /llms.txt copy and the registered x402 routes are all generated
-// from this table, so no advertised bundle can ever exist without a route.
+// STRAT-26 bundle ladder — curated bundles composed from the live fleet.
+// The `parts` price snapshot must equal FLEET[service].price (live 402 price
+// in atomic USDC; enforced by test_bundle_ladder.cjs, re-verified against
+// live 402 challenges on 2027-01-01: nft-alpha 5000, power-pack 10000,
+// tradingagents 50000, opensea-data 5000, suprapack 5000, nanobanana 10000,
+// dispute-forge 10000, contract-eye 5000, vault-pro 50000).
+// Non-premium bundles are priced <= sum-of-parts. A bundle priced ABOVE its
+// live parts must carry `premium: true` plus `premiumReason` (compliance-kit
+// and market-intel-trio keep their owner-approved Nov-24 ladder prices).
+// Single source of truth: the /pricing.md, /llms.txt copy and the registered
+// x402 routes are all generated from this table, so no advertised bundle can
+// ever exist without a route.
 // ---------------------------------------------------------------------------
 const BUNDLE_LADDER = [
   {
@@ -425,28 +441,33 @@ const BUNDLE_LADDER = [
     title: "Market Starter",
     tags: ["nft", "floor price", "market data", "bundle", "opensea"],
     desc: "Get OpenSea raw collection data plus real-time NFT market signals for one collection in a single call. POST {slug/topic}, receive floor/listings/offers/traits + signals as JSON. $0.01 per call, Base USDC x402.",
-    parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005]],
+    parts: [["opensea-data-x402", 0.005], ["nft-alpha-x402", 0.005]],
   },
   {
-    id: "market-intel-trio", price: "$0.02",
+    // Premium by design: $0.02 for one composed call vs $0.015 live parts.
+    // Nov-24 owner-approved ladder price, kept so /pricing.md, /.well-known/x402.json
+    // and the 402index/Bazaar rows that advertise $0.02 stay consistent.
+    id: "market-intel-trio", price: "$0.02", premium: true,
+    premiumReason: "Composed one-call convenience; $0.02 owner-approved Nov-24 ladder price vs $0.015 live parts.",
     title: "Market Intel Trio",
     tags: ["nft", "collection intel", "market data", "bundle", "opensea"],
     desc: "Get the flagship starter trio in one call: opensea-data + nft-alpha + suprapack matched skills. POST {slug/topic}, receive data, signals, and skill matches as JSON. $0.02 per call, Base USDC x402.",
-    parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005]],
+    parts: [["opensea-data-x402", 0.005], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005]],
   },
   {
     id: "full-fleet-sampler", price: "$0.03",
     title: "Full Fleet Sampler",
     tags: ["nft", "market data", "bundle", "agent tools", "x402"],
-    desc: "Sample all five sub-$0.03 fleet services in one call: data, signals, skills, image generation, outreach scoring. Receive each service's result as JSON. $0.03 per call, Base USDC x402.",
-    parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005], ["nanobanana-x402", 0.01], ["power-pack-x402", 0.01]],
+    desc: "Sample five fleet services in one call for $0.03 (vs $0.035 of live parts): data, signals, skills, image generation, outreach scoring. Receive each service's result as JSON. $0.03 per call, Base USDC x402.",
+    parts: [["opensea-data-x402", 0.005], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005], ["nanobanana-x402", 0.01], ["power-pack-x402", 0.01]],
   },
   {
     // Nov-24 owner-approved ladder: compliance-kit held as the human-grade
     // tier at $0.35 (parts repriced to machine band: dispute-forge $0.01 +
     // contract-eye $0.005); priced above parts by design for the bundled
     // compliance workup, not a below-sum bundle.
-    id: "compliance-kit", price: "$0.35", ceiling: 0.85,
+    id: "compliance-kit", price: "$0.35", ceiling: 0.85, premium: true,
+    premiumReason: "Human-grade compliance workup; $0.35 owner-approved Nov-24 ladder price vs $0.015 live parts.",
     title: "Compliance Kit",
     tags: ["legal ai", "contract review", "dispute", "compliance", "bundle"],
     desc: "Run a compliance pass in one call: forge an evidence-grade credit dispute pack AND analyze contract text for renewal/liability traps. POST {creditor, text, reason?, focus?}, receive dispute pack + contract findings as JSON. $0.35 per call, Base USDC x402.",
@@ -469,6 +490,27 @@ const BUNDLE_LADDER = [
 
 function bundleSumOfParts(b) {
   return b.parts.reduce((s, [, p]) => s + p, 0);
+}
+
+// USDC amounts in the ladder carry 3 decimal places ($0.005 parts). A bare
+// toFixed(2) rendered 0.005 as "0.01" and hid the real sum-of-parts, so every
+// money string here goes through fmtUsd (up to 3 decimals, trailing zeros cut).
+function fmtUsd(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "0";
+  const s = n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  return s === "" ? "0" : s;
+}
+
+// Bundle math shared by /pricing.md, /buy/bundle/:name, /explore and /explore.json.
+// `savings` is the discount vs live parts (0 when there is none); `premium` is how
+// much more the bundle costs than its live parts (0 unless the bundle is a
+// documented premium tier).
+function bundlePricing(b) {
+  const sum = bundleSumOfParts(b);
+  const price = parseFloat(String(b.price).replace("$", ""));
+  const diff = Number((sum - price).toFixed(3));
+  return { sum, price, savings: diff > 0 ? diff : 0, premium: diff < 0 ? -diff : 0 };
 }
 
 function bundlePayloadFor(name, body) {
@@ -508,9 +550,9 @@ function makeBundleHandler(b) {
 
 function pricingMarkdown() {
   const rows = BUNDLE_LADDER.map(b => {
-    const sum = bundleSumOfParts(b);
-    const parts = b.parts.map(([n, p]) => `${n.replace("-x402", "")} $${p.toFixed(2)}`).join(" + ");
-    return `| POST /api/bundle/${b.id} | ${parts} | $${sum.toFixed(2)} | ${b.price} | ${b.desc} |`;
+    const sum = bundlePricing(b).sum;
+    const parts = b.parts.map(([n, p]) => `${n.replace("-x402", "")} $${fmtUsd(p)}`).join(" + ");
+    return `| POST /api/bundle/${b.id} | ${parts} | $${fmtUsd(sum)} | ${b.price} | ${b.desc} |`;
   }).join("\n");
   return [
     "# Pricing — RAE Fleet Router",
@@ -525,6 +567,11 @@ function pricingMarkdown() {
     "  into one research call.",
     "",
     "## Bundle ladder (Nov-24 owner-approved prices; most bundles below sum-of-parts)",
+    "",
+    "Part prices are the live per-call 402 prices (USDC, 6 decimals). `compliance-kit` and",
+    "`market-intel-trio` are documented premium tiers priced above their live parts",
+    "(human-grade compliance workup; one-call convenience); every other bundle is priced at or",
+    "below the sum of its parts.",
     "",
     "| Endpoint | Parts (live per-call price) | Sum of parts | Bundle price | What you get |",
     "|---|---|---|---|---|",
@@ -857,7 +904,7 @@ function registerDiscoveryEndpoints(serverApp, routes, serviceInfo) {
   serverApp.get("/llms.txt", (req, res) => {
     const lines = Object.entries(routes).map(([rk, rv]) =>
       `- ${rk}: ${rv.accepts.price} USDC — ${rv.description.split(/\.(?:\s|$)/)[0]}. Sum-of-parts and bundle math: /pricing.md`);
-    res.type("text/plain").send(`${serviceInfo.title}\n${serviceInfo.description}\nPaid endpoints (x402, USDC on Base eip155:8453, pay-per-call, no API key):\n${lines.join("\n")}\nEvery curated bundle above is priced strictly below the sum of its live per-call parts (see /pricing.md).\nTry before you pay: GET /sample — free synthetic bundle-compose demo, exact paid-response shape, no payment and no 402 challenge.\nTo call: send without payment, read 402 PAYMENT-REQUIRED header, sign USDC transferWithAuthorization, re-send with X-PAYMENT header.\nMachine contract: /openapi.json and /.well-known/x402.\nHow it works: GET /how-it-works — 5-step buyer-agent onboarding (machine twin /how-it-works.json).\nTrust surfaces: /terms.md /faq.md /privacy.md /tip.md /.well-known/security.txt /playground.\nService catalog: GET /catalog — tiered HTML catalog of all fleet x402 endpoints grouped by price (Penny Cluster / Value Band / Pro / Flagship) with capability tags; machine variant GET /catalog.json. Interactive explorer: GET /explore — filter by tag, copy curl commands; machine variant GET /explore.json.\nPayment failed? GET /pay-failed (markdown) or /pay-failed?format=json — 30-second recovery recipes for the 4 real x402 failure modes (wrong network, payTo drift, insufficient balance/expired approval, stale price).\nPricing benchmark: GET /benchmarks (JSON; ?format=md) — live-402 fleet price survey vs Coinbase CDP facilitator rates and x402 Bazaar census percentiles.\nShareable pay links: GET /buy — one HTML page + embedded x402 PaymentRequirements per service (index at /buy, machine variant /buy?format=json).`);
+    res.type("text/plain").send(`${serviceInfo.title}\n${serviceInfo.description}\nPaid endpoints (x402, USDC on Base eip155:8453, pay-per-call, no API key):\n${lines.join("\n")}\nEvery curated bundle above is composed from the live fleet: most are priced below the sum of their live per-call parts; compliance-kit and market-intel-trio are documented premium tiers (see /pricing.md).\nTry before you pay: GET /sample — free synthetic bundle-compose demo, exact paid-response shape, no payment and no 402 challenge.\nTo call: send without payment, read 402 PAYMENT-REQUIRED header, sign USDC transferWithAuthorization, re-send with X-PAYMENT header.\nMachine contract: /openapi.json and /.well-known/x402.\nHow it works: GET /how-it-works — 5-step buyer-agent onboarding (machine twin /how-it-works.json).\nTrust surfaces: /terms.md /faq.md /privacy.md /tip.md /.well-known/security.txt /playground.\nService catalog: GET /catalog — tiered HTML catalog of all fleet x402 endpoints grouped by price (Penny Cluster / Value Band / Pro / Flagship) with capability tags; machine variant GET /catalog.json. Interactive explorer: GET /explore — filter by tag, copy curl commands; machine variant GET /explore.json.\nPayment failed? GET /pay-failed (markdown) or /pay-failed?format=json — 30-second recovery recipes for the 4 real x402 failure modes (wrong network, payTo drift, insufficient balance/expired approval, stale price).\nPricing benchmark: GET /benchmarks (JSON; ?format=md) — live-402 fleet price survey vs Coinbase CDP facilitator rates and x402 Bazaar census percentiles.\nShareable pay links: GET /buy — one HTML page + embedded x402 PaymentRequirements per service (index at /buy, machine variant /buy?format=json).`);
   });
 }
 
@@ -917,7 +964,7 @@ function sampleJson() {
       price: demo.price + " USDC",
       network: "eip155:8453",
       payTo: CANONICAL_PAY_TO,
-      sum_of_parts: `$${bundleSumOfParts(demo).toFixed(2)}`,
+      sum_of_parts: `$${fmtUsd(bundleSumOfParts(demo))}`,
       request_example: { topic: "Azuki" },
     },
     response_example: {
@@ -1752,8 +1799,9 @@ app.get("/buy/bundle/:name", (req, res) => {
   if (!b) {
     return res.status(404).json({ ok: false, error: `unknown bundle: ${name}`, available: BUNDLE_LADDER.map((x) => x.id) });
   }
-  const sum = bundleSumOfParts(b);
-  const price = parseFloat(b.price.replace("$", ""));
+  const pr = bundlePricing(b);
+  const sum = pr.sum;
+  const price = pr.price;
   const accepts = {
     scheme: "exact", price: b.price, network: NETWORK, payTo: PAY_TO,
     asset: MAINNET_USDC, extra: { facilitator: CHALLENGE_FACILITATOR_URL },
@@ -1767,8 +1815,11 @@ app.get("/buy/bundle/:name", (req, res) => {
     generated_utc: new Date().toISOString(),
     bundle: {
       id: b.id, title: b.title, description: b.desc,
-      bundle_price_usd: price, sum_of_parts_usd: Number(sum.toFixed(2)),
-      savings_usd: Number((sum - price).toFixed(2)),
+      bundle_price_usd: price, sum_of_parts_usd: Number(sum.toFixed(3)),
+      savings_usd: Number(pr.savings.toFixed(3)),
+      premium_usd: Number(pr.premium.toFixed(3)),
+      premium: pr.premium > 0,
+      premium_reason: b.premiumReason || null,
       payTo: PAY_TO, network: NETWORK, asset: MAINNET_USDC,
       facilitator: CHALLENGE_FACILITATOR_URL,
       payable_route: `POST ${payableUrl}`,
@@ -1779,8 +1830,14 @@ app.get("/buy/bundle/:name", (req, res) => {
   };
   if (String(req.query.format || "").toLowerCase() === "json") return res.json(itemsJson);
   const rows = parts.map((p) =>
-    `<tr><td>${escHtml(p.service)}</td><td><code>${escHtml(String(p.endpoint || ""))}</code></td><td style="text-align:right">$${p.price_usdc.toFixed(2)}</td></tr>`
+    `<tr><td>${escHtml(p.service)}</td><td><code>${escHtml(String(p.endpoint || ""))}</code></td><td style="text-align:right">$${fmtUsd(p.price_usdc)}</td></tr>`
   ).join("\n");
+  // Price verdict line: discounts are stated as savings, premium tiers state the
+  // premium plainly (the old copy claimed every bundle was "strictly below" the
+  // sum of its parts, which was false for the documented premium tiers).
+  const priceVerdict = pr.premium > 0
+    ? `<div class="premium"><strong>Premium tier: ${escHtml(b.price)}</strong> vs $${fmtUsd(sum)} of live per-call parts (+$${fmtUsd(pr.premium)})${b.premiumReason ? " — " + escHtml(b.premiumReason) : ""} (see <a href="/pricing.md">/pricing.md</a>).</div>`
+    : `<div class="savings"><strong>Bundle saves $${fmtUsd(pr.savings)}</strong> — priced at or below the sum of its live per-call parts (see <a href="/pricing.md">/pricing.md</a>).</div>`;
   const curlBody = JSON.stringify(b.input || { topic: "Azuki" });
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -1792,11 +1849,12 @@ table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #
 .bundle-price{font-size:1.6rem;font-weight:800;color:#06c}.sum{color:#666;text-decoration:line-through}
 code{background:#f5f5f5;padding:.1em .3em;border-radius:3px;font-size:.85em;word-break:break-all}
 .savings{background:#e8f7ee;border:1px solid #bfe8cf;border-radius:8px;padding:.6rem 1rem;margin:1rem 0}
+.premium{background:#fff7e6;border:1px solid #f0d9a8;border-radius:8px;padding:.6rem 1rem;margin:1rem 0}
 </style></head><body>
 <h1>${escHtml(b.title)}</h1>
 <p>${escHtml(b.desc)}</p>
-<p class="bundle-price">${escHtml(b.price)} <span class="sum">$${sum.toFixed(2)}</span> per call &middot; USDC on Base (x402)</p>
-<div class="savings"><strong>Bundle saves $${(sum - price).toFixed(2)}</strong> — priced strictly below the sum of its live per-call parts (see <a href="/pricing.md">/pricing.md</a>).</div>
+<p class="bundle-price">${escHtml(b.price)} <span class="sum">$${fmtUsd(sum)}</span> per call &middot; USDC on Base (x402)</p>
+${priceVerdict}
 <table><thead><tr><th>Service</th><th>Endpoint</th><th>Standalone</th></tr></thead>
 <tbody>
 ${rows}
@@ -2116,15 +2174,18 @@ app.get("/buy/:slug", async (req, res) => {
                               }
                               // EXEC-146 — curated bundle cards, pinned above the tier catalog
                               const bundleCards = BUNDLE_LADDER.map((b) => {
-                                const sum = bundleSumOfParts(b);
-                                const price = parseFloat(b.price.replace("$", ""));
-                                const partsLabel = b.parts.map(([n, p]) => `${n.replace("-x402", "")} $${p.toFixed(2)}`).join(" + ");
+                                const pr = bundlePricing(b);
+                                const sum = pr.sum;
+                                const partsLabel = b.parts.map(([n, p]) => `${n.replace("-x402", "")} $${fmtUsd(p)}`).join(" + ");
+                                const priceTail = pr.savings > 0
+                                  ? ` &middot; <span style="text-decoration:line-through;color:#666">$${fmtUsd(sum)}</span> &middot; saves $${fmtUsd(pr.savings)}`
+                                  : (pr.premium > 0 ? ` &middot; premium tier vs $${fmtUsd(sum)} parts` : "");
                                 const curlCmd = `curl -s -X POST "https://rae-fleet-router.fly.dev/api/bundle/${b.id}" -H "Content-Type: application/json" -d '${JSON.stringify(b.input || { topic: "Azuki" })}'`;
                                 return `<div class="e-card" data-tags="bundle" data-tier="bundle">
                         <h3><a href="/buy/bundle/${escHtml(b.id)}">${escHtml(b.title)}</a></h3>
                         <p class="e-tags"><span class="e-tag">bundle</span></p>
                         <p class="e-desc">${escHtml(b.desc)}</p>
-                        <p class="e-price">${escHtml(b.price)} USDC${sum > price ? ` &middot; <span style="text-decoration:line-through;color:#666">$${sum.toFixed(2)}</span> &middot; saves $${(sum - price).toFixed(2)}` : ""}</p>
+                        <p class="e-price">${escHtml(b.price)} USDC${priceTail}</p>
                         <p class="e-ep"><code>${escHtml(partsLabel)}</code></p>
                         <button class="e-curl-btn" data-curl="${escHtml(curlCmd)}" onclick="toggleCurl(this)">Copy curl</button>
                         <pre class="e-curl-box" style="display:none">${escHtml(curlCmd)}</pre>
@@ -2133,7 +2194,7 @@ app.get("/buy/:slug", async (req, res) => {
                               }).join("\\n");
                               const bundleSection = `<div class="e-tier" data-tier="bundle">
                         <h2 class="e-tier-h">\u{1F9F1} Curated Bundles</h2>
-                        <p class="e-tier-desc">Multi-service calls priced strictly below the sum of their live per-call parts. Buy page per bundle lists every item and the totals.</p>
+                        <p class="e-tier-desc">Multi-service calls composed from the live fleet: most are priced below the sum of their live per-call parts, two are documented premium tiers. Buy page per bundle lists every item and the totals.</p>
                         ${bundleCards}
                       </div>`;
                               // collect unique tags across all items
@@ -2298,17 +2359,23 @@ app.get("/buy/:slug", async (req, res) => {
                                 generated_utc: new Date().toISOString(),
                                 count: items.length, tiers: CATALOG_TIERS, items,
                                 // EXEC-146 — machine-readable curated bundle listings
-                                bundles: BUNDLE_LADDER.map((b) => ({
-                                  id: b.id, title: b.title, description: b.desc,
-                                  price_usdc: parseFloat(b.price.replace("$", "")),
-                                  sum_of_parts_usd: Number(bundleSumOfParts(b).toFixed(2)),
-                                  savings_usd: Number((bundleSumOfParts(b) - parseFloat(b.price.replace("$", ""))).toFixed(2)),
-                                  required_fields: b.requiredFields || ["topic"],
-                                  example_input: b.input || { topic: "Azuki" },
-                                  items: b.parts.map(([n, p]) => ({ service: n.replace("-x402", ""), endpoint: (FLEET[n] && FLEET[n].url) || null, price_usdc: p })),
-                                  payable_route: `POST https://rae-fleet-router.fly.dev/api/bundle/${b.id}`,
-                                  buy_url: `https://rae-fleet-router.fly.dev/buy/bundle/${b.id}`,
-                                })) });
+                                bundles: BUNDLE_LADDER.map((b) => {
+                                  const pr = bundlePricing(b);
+                                  return {
+                                    id: b.id, title: b.title, description: b.desc,
+                                    price_usdc: pr.price,
+                                    sum_of_parts_usd: Number(pr.sum.toFixed(3)),
+                                    savings_usd: Number(pr.savings.toFixed(3)),
+                                    premium_usd: Number(pr.premium.toFixed(3)),
+                                    premium: pr.premium > 0,
+                                    premium_reason: b.premiumReason || null,
+                                    required_fields: b.requiredFields || ["topic"],
+                                    example_input: b.input || { topic: "Azuki" },
+                                    items: b.parts.map(([n, p]) => ({ service: n.replace("-x402", ""), endpoint: (FLEET[n] && FLEET[n].url) || null, price_usdc: p })),
+                                    payable_route: `POST https://rae-fleet-router.fly.dev/api/bundle/${b.id}`,
+                                    buy_url: `https://rae-fleet-router.fly.dev/buy/bundle/${b.id}`,
+                                  };
+                                }) });
                             });
 
                             // ---------------------------------------------------------------------------
@@ -3321,6 +3388,25 @@ for (const routeKey of Object.keys(PAID_ROUTES)) {
   });
 }
 
+// [TELEMETRY-WIRING] 2027-01-01 CLOSER (CROWN-20270101-TELEMETRY-GAP-14-WALLS):
+// settlement-telemetry.cjs records the paid-route funnel (402 challenge / settled /
+// failed / delivery digest) in settlement-collector. Fire-and-forget; never blocks
+// or alters a response. Mounted before paymentMiddleware, scoped to paid routes.
+const TELEMETRY_PRICE_MAP = {};
+for (const [rk, rv] of Object.entries(PAID_ROUTES)) {
+  const m = /^POST (\S+)$/.exec(rk);
+  const p = rv && rv.accepts && rv.accepts.price ? parseFloat(String(rv.accepts.price).replace("$", "")) : null;
+  if (m && p) TELEMETRY_PRICE_MAP[m[1]] = p;
+}
+const settlementTelemetry = require("./settlement-telemetry.cjs")({
+  service: "rae-fleet-router",
+  priceMap: TELEMETRY_PRICE_MAP,
+});
+app.use((req, res, next) => {
+  if (!(req.path in TELEMETRY_PRICE_MAP)) return next();
+  return settlementTelemetry(req, res, next);
+});
+
 app.use(paymentMiddleware(PAID_ROUTES, x402Server, undefined, undefined, false));
 
 // EXEC-85 — tip handler (reached only after the x402 gate has verified payment).
@@ -3355,5 +3441,5 @@ if (require.main === module) {
 // test_prevalidation.cjs (EXEC-41 charging-order acceptance),
 // test_pay_failed.cjs (PLAN-32 recovery-surface acceptance), and
 // test_buy_routes.cjs (EXEC-88 hosted pay-link acceptance).
-module.exports = { app, BUNDLE_LADDER, bundleSumOfParts, PAID_ROUTES, FLEET, legBody, bundleBodyErrors, payFailedJson, payFailedMarkdown, payFailedModes, CANONICAL_PAY_TO, benchmarksJson, benchmarksMarkdown, BENCHMARK_SURVEY,
+module.exports = { app, BUNDLE_LADDER, bundleSumOfParts, bundlePricing, fmtUsd, PAID_ROUTES, FLEET, legBody, bundleBodyErrors, payFailedJson, payFailedMarkdown, payFailedModes, CANONICAL_PAY_TO, benchmarksJson, benchmarksMarkdown, BENCHMARK_SURVEY,
   BUY_WALLS, buySlugTail, buyResolveSlug, microFromPrice, usdFromMicro, buyGuard, buyItemsFromManifest, buildBuyIndex, buyPage, extractEmbeddedPR, embedPaymentRequirements, buyCache, MAINNET_USDC, catalogWallItems };
