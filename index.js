@@ -3337,7 +3337,7 @@ function bundleBodyErrors(body, bundle) {
 // middleware's own 402 emission.
 const PAYMENT_INSTRUCTIONS_402 = {
   step_1: "Settle on-chain: send the exact USDC amount to payTo on eip155:8453 (EIP-3009 transferWithAuthorization, x402 'exact' scheme).",
-  step_2: "REPEAT your original request with header 'X-PAYMENT' set to the base64 settlement payload from your x402 client. You will then receive the paid response.",
+  step_2: "REPEAT your original request with the x402 v2 settlement payload in the 'PAYMENT-SIGNATURE' header (base64 JSON with x402Version 2, accepted, and payload). You will then receive the paid response.",
   already_settled: "If you already settled on-chain but never got your result, claim it at https://settlement-collector.fly.dev/storefront/claims with your tx hash.",
   docs: "https://bshelby88.github.io/x402-cookbook/",
 };
