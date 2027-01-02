@@ -44,7 +44,7 @@ async function run() {
   console.log("EXEC-121: GET /health (HTML + JSON) acceptance tests\n");
 
   // Require app after env vars are set
-  const app = require("./index.js").app;
+  const { app, BUY_WALLS } = require("./index.js");
 
   // Start ephemeral server
   const server = http.createServer(app);
@@ -77,7 +77,7 @@ async function run() {
     assert(res3.status === 200, `status is 200 (got ${res3.status})`);
     assert(ct3.includes("application/json"), `content-type is application/json (got ${ct3})`);
     assert(Array.isArray(body3.walls), "response has walls array");
-    assert(body3.walls.length === 14, `walls array has 14 entries (got ${body3.walls.length})`);
+    assert(body3.walls.length === BUY_WALLS.length, `walls array has ${BUY_WALLS.length} entries (got ${body3.walls.length})`);
 
     // Test 4: Each wall has required fields
     console.log("\nTest 4: Wall entries have required fields");
