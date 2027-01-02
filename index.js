@@ -339,8 +339,8 @@ app.get("/auth/coinbase/status", (req, res) => {
   });
 });
 
-app.get("/", (_req, res) =>
-  res.json({
+function rootHandshake() {
+  return {
     service: "RAE Fleet Router",
     operator: "Royal Agentic Enterprises",
     description: "Agent-to-agent x402 payment router and fleet service catalog.",
@@ -352,8 +352,17 @@ app.get("/", (_req, res) =>
       manifest: "/.well-known/x402.json",
     },
     contact: "jadedfocus@gmail.com",
-  }),
-);
+  };
+}
+app.get("/", (_req, res) => res.json(rootHandshake()));
+// [POST-ROOT] 2027-01-01 CLOSER (CROWN-20270101-POST-ROOT-404-7-WALLS): agents probe the root
+// with POST too. Any non-GET/HEAD root request gets the same machine handshake as
+// Accept: application/json instead of Express's HTML "Cannot POST /" 404.
+app.all("/", (req, res, next) => {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  res.set("Allow", "GET, HEAD, OPTIONS");
+  res.json(rootHandshake());
+});
 
 const BUNDLE_INPUT_SCHEMA = {
   type: "object",
@@ -3378,6 +3387,25 @@ for (const routeKey of Object.keys(PAID_ROUTES)) {
     res.status(402).json({ ...quote, accepts });
   });
 }
+
+// [TELEMETRY-WIRING] 2027-01-01 CLOSER (CROWN-20270101-TELEMETRY-GAP-14-WALLS):
+// settlement-telemetry.cjs records the paid-route funnel (402 challenge / settled /
+// failed / delivery digest) in settlement-collector. Fire-and-forget; never blocks
+// or alters a response. Mounted before paymentMiddleware, scoped to paid routes.
+const TELEMETRY_PRICE_MAP = {};
+for (const [rk, rv] of Object.entries(PAID_ROUTES)) {
+  const m = /^POST (\S+)$/.exec(rk);
+  const p = rv && rv.accepts && rv.accepts.price ? parseFloat(String(rv.accepts.price).replace("$", "")) : null;
+  if (m && p) TELEMETRY_PRICE_MAP[m[1]] = p;
+}
+const settlementTelemetry = require("./settlement-telemetry.cjs")({
+  service: "rae-fleet-router",
+  priceMap: TELEMETRY_PRICE_MAP,
+});
+app.use((req, res, next) => {
+  if (!(req.path in TELEMETRY_PRICE_MAP)) return next();
+  return settlementTelemetry(req, res, next);
+});
 
 app.use(paymentMiddleware(PAID_ROUTES, x402Server, undefined, undefined, false));
 
