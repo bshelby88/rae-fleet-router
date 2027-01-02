@@ -392,6 +392,8 @@ const COMPLIANCE_INPUT_SCHEMA = {
 const bundleRoute = {
   accepts: { scheme: "exact", price: "$0.03", network: NETWORK, payTo: PAY_TO, extra: { facilitator: CHALLENGE_FACILITATOR_URL } },
   serviceName: SERVICE_NAME,
+  // Bazaar buyer-intent tags (cycle 032): CDP Bazaar search weights 402 resource.tags.
+  tags: ["nft", "market data", "bundle", "x402", "agent tools"],
   description: "Compose multiple RAE fleet services into one paid bundle by topic on Base. POST {topic}, receive assembled results from nft-alpha, power-pack, and tradingagents as JSON. $0.03 per call, Base USDC x402.",
   mimeType: "application/json",
   requestSchema: BUNDLE_INPUT_SCHEMA,
@@ -421,18 +423,21 @@ const BUNDLE_LADDER = [
   {
     id: "market-starter", price: "$0.01",
     title: "Market Starter",
+    tags: ["nft", "floor price", "market data", "bundle", "opensea"],
     desc: "Get OpenSea raw collection data plus real-time NFT market signals for one collection in a single call. POST {slug/topic}, receive floor/listings/offers/traits + signals as JSON. $0.01 per call, Base USDC x402.",
     parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005]],
   },
   {
     id: "market-intel-trio", price: "$0.02",
     title: "Market Intel Trio",
+    tags: ["nft", "collection intel", "market data", "bundle", "opensea"],
     desc: "Get the flagship starter trio in one call: opensea-data + nft-alpha + suprapack matched skills. POST {slug/topic}, receive data, signals, and skill matches as JSON. $0.02 per call, Base USDC x402.",
     parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005]],
   },
   {
     id: "full-fleet-sampler", price: "$0.03",
     title: "Full Fleet Sampler",
+    tags: ["nft", "market data", "bundle", "agent tools", "x402"],
     desc: "Sample all five sub-$0.03 fleet services in one call: data, signals, skills, image generation, outreach scoring. Receive each service's result as JSON. $0.03 per call, Base USDC x402.",
     parts: [["opensea-data-x402", 0.01], ["nft-alpha-x402", 0.005], ["suprapack-x402", 0.005], ["nanobanana-x402", 0.01], ["power-pack-x402", 0.01]],
   },
@@ -443,6 +448,7 @@ const BUNDLE_LADDER = [
     // compliance workup, not a below-sum bundle.
     id: "compliance-kit", price: "$0.35", ceiling: 0.85,
     title: "Compliance Kit",
+    tags: ["legal ai", "contract review", "dispute", "compliance", "bundle"],
     desc: "Run a compliance pass in one call: forge an evidence-grade credit dispute pack AND analyze contract text for renewal/liability traps. POST {creditor, text, reason?, focus?}, receive dispute pack + contract findings as JSON. $0.35 per call, Base USDC x402.",
     parts: [["dispute-forge-x402", 0.01], ["contract-eye-x402", 0.005]],
     requiredFields: ["creditor", "text"],
@@ -454,6 +460,7 @@ const BUNDLE_LADDER = [
     // (parts repriced to machine band; sum-of-parts now $0.13).
     id: "full-stack", price: "$0.04", ceiling: 0.20,
     title: "Full Stack",
+    tags: ["agent tools", "x402", "bundle", "trading agents", "market data"],
     desc: "The whole dev/agent stack in one call: market signals, ticker analysis, skill match, image, outreach scoring, and a scaffolded project plan. POST {topic, goal?}, receive all six results as JSON. $0.04 per call, Base USDC x402.",
     parts: [["tradingagents-x402", 0.05], ["vault-pro-x402", 0.05], ["suprapack-x402", 0.005], ["nft-alpha-x402", 0.005], ["nanobanana-x402", 0.01], ["power-pack-x402", 0.01]],
     input: { topic: "Azuki", goal: "Launch a token-gated community research sprint" },
@@ -829,7 +836,7 @@ function registerDiscoveryEndpoints(serverApp, routes, serviceInfo) {
     const parts = rk.trim().split(/\s+/);
     if (parts.length < 2) continue;
     const method = parts[0].toLowerCase(), path = parts[1];
-    x402Manifest.endpoints[path] = { method: method.toUpperCase(), accepts: rv.accepts, description: rv.description, mimeType: rv.mimeType, ...(rv.extensions ? { extensions: rv.extensions } : {}) };
+    x402Manifest.endpoints[path] = { method: method.toUpperCase(), accepts: rv.accepts, description: rv.description, mimeType: rv.mimeType, ...(rv.tags ? { tags: rv.tags } : {}), ...(rv.extensions ? { extensions: rv.extensions } : {}) };
     if (!openapi.paths[path]) openapi.paths[path] = {};
     const rawPrice = rv.accepts && rv.accepts.price ? String(rv.accepts.price).replace("$","") : "0.10";
     openapi.paths[path][method] = {
@@ -1058,6 +1065,7 @@ const PAID_ROUTES = { "POST /api/fleet-bundle": bundleRoute,
   "POST /api/tip": {
       accepts: { scheme: "exact", price: "$0.01", network: NETWORK, payTo: PAY_TO, extra: { facilitator: CHALLENGE_FACILITATOR_URL } },
       serviceName: SERVICE_NAME,
+      tags: ["x402", "tip", "gratuity", "usdc", "base"],
       description: "Send a round-up gratuity to the RAE fleet treasury. POST desired amount (floor $0.01, cap $1.00), receive a receipt as JSON. A tip purchases goodwill only. Base USDC x402.",
       mimeType: "application/json",
       extensions: {
@@ -1076,6 +1084,7 @@ for (const b of BUNDLE_LADDER) {
   PAID_ROUTES[`POST /api/bundle/${b.id}`] = {
     accepts: { scheme: "exact", price: b.price, network: NETWORK, payTo: PAY_TO, extra: { facilitator: CHALLENGE_FACILITATOR_URL } },
     serviceName: SERVICE_NAME,
+    tags: b.tags || ["bundle", "x402", "usdc", "base", "agent-to-agent"],
     description: b.desc,
     mimeType: "application/json",
     requestSchema: b.requestSchema || BUNDLE_INPUT_SCHEMA,
@@ -3303,7 +3312,7 @@ for (const routeKey of Object.keys(PAID_ROUTES)) {
     const challenge = {
       x402Version: 2,
       error: "Payment required",
-      resource: { url: `https://rae-fleet-router.fly.dev${path}`, mimeType: "application/json", serviceName: "rae-fleet-router" },
+      resource: { url: `https://rae-fleet-router.fly.dev${path}`, mimeType: "application/json", serviceName: "rae-fleet-router", ...(cfg && cfg.tags ? { tags: cfg.tags } : {}) },
       accepts,
       extensions: (cfg && cfg.extensions) || {},
     };
